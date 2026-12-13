@@ -475,6 +475,16 @@ describe("Joe-only commands", () => {
     await t.text("/log", JOE);
     expect(t.msgs(JOE)[0]).toContain("Errors:");
   });
+  it("/log shows Carlos's intro state and logs every message sent to him", async () => {
+    const t = await makeBot();
+    await t.text("/log", JOE);
+    expect(t.msgs(JOE)[0]).toContain("Carlos: intro not sent");
+    await t.bot.tick(); // intro goes out (not quiet hours)
+    await t.text("/log", JOE);
+    const log = t.msgs(JOE)[1];
+    expect(log).toContain("Carlos: intro sent");
+    expect(log).toMatch(/ sent /);
+  });
   it("/say goes to Carlos through the guard", async () => {
     const t = await makeBot();
     await t.text("/say hi Carlos\nline2\nline3\nline4", JOE);

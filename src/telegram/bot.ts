@@ -237,8 +237,10 @@ export class Bot {
         ? KEYBOARD
         : undefined;
     await this.tg.sendMessage(chatId, out, markup);
-    if (role === "carlos")
+    if (role === "carlos") {
       addHistory(this.d.db, chatId, "assistant", out, this.d.now());
+      this.log("sent", out.split("\n")[0].slice(0, 60));
+    }
     return out;
   }
 
@@ -1068,7 +1070,14 @@ export class Bot {
         `SELECT ts, place, message FROM bot_errors ORDER BY id DESC LIMIT 8`
       )
       .map((e) => `${t(e.ts)} ERR ${e.place}: ${e.message}`);
+    const carlos = this.d.cfg.carlosChatId;
+    const c = carlos ? getChat(db, carlos) : null;
+    const state = c
+      ? `Carlos: intro ${c.intro_sent ? "sent" : "not sent"}, last daily ${c.last_daily_sent || "-"}, last seen ${c.last_seen ? t(c.last_seen) : "never"}, muted until ${c.mute_until > this.d.now() ? t(c.mute_until) : "-"}`
+      : "Carlos: chat not configured";
     return [
+      state,
+      "",
       "Recent activity:",
       ...(act.length ? act : ["(none)"]),
       "",
