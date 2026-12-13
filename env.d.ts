@@ -3,12 +3,18 @@
 declare namespace Cloudflare {
 	interface GlobalProps {
 		mainModule: typeof import("./src/server");
-		durableNamespaces: "ChatAgent";
+		durableNamespaces: "ChatAgent" | "TelegramBot";
 	}
 	interface Env {
 		AI: Ai;
 		ChatAgent: DurableObjectNamespace<import("./src/server").ChatAgent>;
+		TelegramBot: DurableObjectNamespace<import("./src/telegram/do").TelegramBot>;
 		TELEGRAM_BOT_TOKEN: string;
+		TELEGRAM_WEBHOOK_SECRET: string;
+		CARLOS_CHAT_ID: string;
+		JOE_CHAT_ID: string;
+		RELAY_SECRET: string;
+		YOUTUBE_CHANNEL_URL?: string;
 		ASSETS: Fetcher;
 	}
 }

@@ -12,39 +12,12 @@ import {
 } from "ai";
 import { z } from "zod";
 import * as cheerio from "cheerio";
+import { TelegramBot } from "./telegram/do";
 
-// Code-owned default served by /api/news when no stored row carries the current
-// NEWS_VERSION. Deliberately empty: this worker has no source for the current
-// release, so any release named here goes stale. Consumers read empty fields as
-// "no news" and fall back to their own release-aware copy (the site's hero
-// does). Bump NEWS_VERSION whenever this default changes: getNews() ignores any
-// stored row written under an older version, so a deploy takes effect on its
-// own. Rows written by the updateMarketingNews tool carry the current version
-// and win until the next bump.
-const NEWS_VERSION = 3;
-const DEFAULT_NEWS = {
-  headline: "",
-  subheadline: "",
-  ctaText: ""
-};
+import { NEWS_VERSION, pickNews, type NewsRow } from "./news";
+import { routeBot, type BotStub } from "./telegram/http";
 
-type NewsRow = {
-  headline: string;
-  subheadline: string;
-  ctaText: string;
-  version?: number | null;
-};
-
-export function pickNews(latest: NewsRow | undefined): NewsRow {
-  if (latest && Number(latest.version ?? 0) >= NEWS_VERSION) {
-    return {
-      headline: latest.headline,
-      subheadline: latest.subheadline,
-      ctaText: latest.ctaText
-    };
-  }
-  return DEFAULT_NEWS;
-}
+export { pickNews, TelegramBot };
 
 export class ChatAgent extends AIChatAgent<Env> {
   // Max messages to keep in history
@@ -185,7 +158,7 @@ Strategic marketing agent for Cbarrgs ecosystem with advanced reasoning capabili
 - Palace (Knowledge): ${context || "Empty"}
 - Diary (Reasoning): ${diaryContext || "None"}
 - Admin: cbarrgs@gmail.com, joe@joestechsolutions.com
-- Focus: "Solitude" Single Rollout (single released Aug 19, 2026; EP "Pieces For You" April 25, 2026 stays in catalog)
+- Focus: Singles rollout. Newest single out 2026-12-11; previous single "No Vengas A llorar" (2026-10-23); EP "Pieces For You" (April 25, 2026) stays in catalog
 
 ### CORE SKILLS:
 - marketing-ideas: Creative cost-effective growth.
@@ -553,45 +526,6 @@ When addressing complex queries:
   }
 
   @callable()
-  async handleTelegramUpdate(update: unknown) {
-    const tgUpdate = update as {
-      message?: {
-        text?: string;
-        chat: { id: number };
-      };
-    };
-    if (!tgUpdate.message || !tgUpdate.message.text) return;
-    const chatId = tgUpdate.message.chat.id;
-    const _userText = tgUpdate.message.text;
-
-    const workersai = createWorkersAI({ binding: this.env.AI });
-    const streamResult = streamText({
-      model: workersai("@cf/qwen/qwq-32b", {
-        sessionAffinity: this.sessionAffinity
-      }),
-      system: this.getSystemPrompt(),
-      messages: pruneMessages({
-        messages: await convertToModelMessages(this.messages),
-        toolCalls: "before-last-2-messages"
-      }),
-      tools: this.getTools(),
-      stopWhen: stepCountIs(5)
-    });
-
-    const response = await streamResult.toUIMessageStreamResponse();
-    const responseText = await response.text();
-
-    await fetch(
-      `https://api.telegram.org/bot${this.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: chatId, text: responseText })
-      }
-    );
-  }
-
-  @callable()
   async getNews() {
     // /api/news reaches this via a raw DO stub RPC, which does not run onStart()
     // on a cold wake. If the version column has not been added yet on this
@@ -633,6 +567,25 @@ When addressing complex queries:
         content: `System: Executed scheduled task: ${description}`
       })
     );
+    // Also tell Joe on Telegram so the task is not silent when no web client is open.
+    const joe = this.env.JOE_CHAT_ID;
+    if (joe && this.env.TELEGRAM_BOT_TOKEN) {
+      try {
+        await fetch(
+          `https://api.telegram.org/bot${this.env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              chat_id: joe,
+              text: `Task ran: ${description}`
+            })
+          }
+        );
+      } catch (e) {
+        console.error("executeTask telegram notify failed:", e);
+      }
+    }
   }
 }
 
@@ -650,13 +603,16 @@ export default {
       });
     }
 
-    if (url.pathname === "/api/telegram" && request.method === "POST") {
-      const update = await request.json();
-      const agentId = env.ChatAgent.idFromName("default");
-      const agent = env.ChatAgent.get(agentId);
-      ctx.waitUntil(agent.handleTelegramUpdate(update));
-      return new Response("OK");
-    }
+    const botRes = await routeBot(request, {
+      webhookSecret: env.TELEGRAM_WEBHOOK_SECRET,
+      relaySecret: env.RELAY_SECRET,
+      getBot: () =>
+        env.TelegramBot.get(
+          env.TelegramBot.idFromName("telegram")
+        ) as unknown as BotStub,
+      waitUntil: (p) => ctx.waitUntil(p)
+    });
+    if (botRes) return botRes;
 
     if (url.pathname === "/api/news") {
       const agentId = env.ChatAgent.idFromName("default");
@@ -674,5 +630,15 @@ export default {
     if (response) return response;
 
     return await env.ASSETS.fetch(request);
+  },
+  async scheduled(
+    _event: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext
+  ) {
+    // Safety net: keeps the Telegram alarm chain alive and runs a tick.
+    ctx.waitUntil(
+      env.TelegramBot.get(env.TelegramBot.idFromName("telegram")).wake()
+    );
   }
 } satisfies ExportedHandler<Env>;

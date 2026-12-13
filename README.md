@@ -240,3 +240,19 @@ Your agent is live on Cloudflare's global network. Messages persist in SQLite, s
 ## License
 
 MIT
+
+## Live AI smoke test (not run in CI)
+
+Mocked tests can't catch model-accuracy regressions, so `scripts/smoke-ai.ts`
+calls the real Workers AI models over the REST API through the same code paths
+as the bot (`classifyIntent`, `transcribe`, the vision prompt) and prints a
+pass/fail table for 10 intent cases. Optional args: audio (`.ogg/.mp3/...`) and
+image (`.jpg/.png`) files to run through transcription and vision.
+
+```
+CF_ACCOUNT_ID=<account> CF_API_TOKEN=<token with Workers AI> \
+  npx tsx scripts/smoke-ai.ts [voice.ogg] [screenshot.jpg]
+```
+
+Don't send `response_format` to llama-3.3-70b-fp8-fast: json_schema wrecks
+accuracy and json_object emits junk. Prompts use few-shot examples + `extractJson` + zod.

@@ -17,7 +17,8 @@
     "types": "wrangler types env.d.ts --include-runtime false",
     "format": "oxfmt --write .",
     "lint": "oxlint src/",
-    "check": "oxfmt --check . && oxlint src/ && tsc"
+    "check": "oxfmt --check . && oxlint src/ && tsc",
+    "test": "vitest run"
   },
   "dependencies": {
     "@cloudflare/ai-chat": "^0.4.4",
@@ -42,12 +43,15 @@
     "@types/node": "^25.6.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-react": "^6.0.1",
     "oxfmt": "^0.45.0",
     "oxlint": "^1.60.0",
+    "sql.js": "^1.17.0",
     "tailwindcss": "^4.2.2",
     "typescript": "^6.0.2",
     "vite": "8.1.6",
+    "vitest": "^5.1.2",
     "wrangler": "^4.83.0"
   },
   "overrides": {
