@@ -17,6 +17,7 @@ import {
   LAPSE_DAYS,
   MODELS,
   SPOTIFY_ARTIST_URL,
+  BILINGUAL_CONTENT,
   type Lang
 } from "./config";
 import {
@@ -66,6 +67,8 @@ export type BotCfg = {
   carlosChatId?: string;
   joeChatId?: string;
   instagramLane: boolean;
+  /** Defaults to BILINGUAL_CONTENT. */
+  bilingual?: boolean;
   youtubeChannelUrl?: string;
 };
 
@@ -181,12 +184,12 @@ const btn = (text: string, data: string): InlineButton => ({
 
 const IdeaSchema = z.object({
   film: z.string(),
-  screen_es: z.string(),
+  screen_es: z.string().nullish(),
   screen_en: z.string(),
-  caption_es: z.string(),
+  caption_es: z.string().nullish(),
   caption_en: z.string()
 });
-const CaptionSchema = z.object({ es: z.string(), en: z.string() });
+const CaptionSchema = z.object({ es: z.string().nullish(), en: z.string() });
 
 export class Bot {
   readonly tg;
@@ -205,8 +208,12 @@ export class Bot {
     return null;
   }
 
+  private get bilingual(): boolean {
+    return this.d.cfg.bilingual ?? BILINGUAL_CONTENT;
+  }
+
   private copy(lang: Lang) {
-    return buildCopy(lang, this.d.cfg.instagramLane);
+    return buildCopy(lang, this.d.cfg.instagramLane, this.bilingual);
   }
 
   /** Every outbound message goes through here. Carlos's go through guardText. */
@@ -515,14 +522,27 @@ export class Bot {
             role: "system",
             content: `You write ONE idea for a short video the musician Carlos (Cbarrgs) can film in two minutes${
               ig ? " for his Story" : " for TikTok or YouTube Shorts"
-            }. Use the song "${song}". Give: film (what to film, one short sentence), screen_es and screen_en (words on screen, max 8 words), caption_es and caption_en (max 80 chars). Never mention posting tools, analytics jargon or other apps.\nExample: {"film":"Film the chorus in the car","screen_es":"Cántala","screen_en":"Sing it","caption_es":"En el carro","caption_en":"In the car"}\nReply with ONE JSON object only.`
+            }. Use the song "${song}". Give: film (what to film, one short sentence), ${
+              this.bilingual
+                ? "screen_es and screen_en (words on screen, max 8 words), caption_es and caption_en (max 80 chars)"
+                : "screen_en (words on screen, English, max 8 words), caption_en (English, max 80 chars)"
+            }. Never mention posting tools, analytics jargon or other apps.\nExample: ${
+              this.bilingual
+                ? '{"film":"Film the chorus in the car","screen_es":"Cántala","screen_en":"Sing it","caption_es":"En el carro","caption_en":"In the car"}'
+                : '{"film":"Film the chorus in the car","screen_en":"Sing it","caption_en":"In the car"}'
+            }\nReply with ONE JSON object only.`
           },
           { role: "user", content: `Idea number ${counter + 1}.` }
         ],
         IdeaSchema,
         300
       );
-      const idea: Idea = { ...o, song };
+      const idea: Idea = {
+        ...o,
+        screen_es: o.screen_es ?? undefined,
+        caption_es: o.caption_es ?? undefined,
+        song
+      };
       const text = C.formatIdea(idea);
       if (violates(text, this.guardOpts(lang)))
         return { ...fallback, song: fallback.song };
@@ -739,7 +759,7 @@ export class Bot {
       cap = { es: r.caption_es ?? "", en: r.caption_en ?? "", song: s ?? song };
     }
     if (
-      !cap.es ||
+      (this.bilingual && !cap.es) ||
       !cap.en ||
       violates(`${cap.es} ${cap.en}`, this.guardOpts(lang))
     ) {
@@ -759,7 +779,11 @@ export class Bot {
             role: "system",
             content: `Write a short caption (max 80 chars) for a musician's video${
               ig ? "" : " for TikTok or YouTube Shorts"
-            }, once in Spanish (es) and once in English (en).\nExample: {"es":"Hola mundo","en":"Hello world"}\nReply with ONE JSON object only.`
+            }, ${
+              this.bilingual
+                ? 'once in Spanish (es) and once in English (en).\nExample: {"es":"Hola mundo","en":"Hello world"}'
+                : 'in English (en).\nExample: {"en":"Hello world"}'
+            }\nReply with ONE JSON object only.`
           },
           { role: "user", content: context }
         ],
@@ -767,7 +791,7 @@ export class Bot {
         150
       );
       if (!violates(`${o.es} ${o.en}`, { lang: "en", instagramLane: ig }))
-        return { ...o, song };
+        return { ...o, es: o.es ?? "", song };
     } catch (e) {
       this.err("caption", e);
     }
@@ -1115,11 +1139,11 @@ export class Bot {
     const st = getChat(db, carlos);
     try {
       if (!st.intro_sent) {
-        if (!isQuietHours(now)) await this.sendIntro(carlos, st.lang);
+        if (!isQuietHours(now)) await this.sendIntro(carlos, "en");
       } else if (dailyDue(now, st)) {
         // Mark first: at most one unsolicited message per LA date.
         updateChat(db, carlos, { last_daily_sent: p.dateKey });
-        await this.sendDaily(carlos, st.lang, now);
+        await this.sendDaily(carlos, "en", now);
       }
     } catch (e) {
       this.err("tick.daily", e);

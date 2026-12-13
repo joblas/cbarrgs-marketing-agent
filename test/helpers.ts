@@ -49,7 +49,12 @@ export type Scenario = {
 };
 
 export async function makeBot(
-  o: { lane?: boolean; now?: number; sc?: Scenario } = {}
+  o: {
+    lane?: boolean;
+    bilingual?: boolean;
+    now?: number;
+    sc?: Scenario;
+  } = {}
 ) {
   const db = await makeDb();
   const sent: Sent[] = [];
@@ -124,7 +129,8 @@ export async function makeBot(
     token: "TEST_TOKEN",
     carlosChatId: CARLOS,
     joeChatId: JOE,
-    instagramLane: o.lane ?? false
+    instagramLane: o.lane ?? false,
+    bilingual: o.bilingual
   };
   const bot = new Bot({ db, cfg, ai, fetch: doFetch, now: () => now });
   let uid = 1;

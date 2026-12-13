@@ -5,6 +5,13 @@
 // anything for Instagram. true: original brief behaviour (Stories flow).
 export const INSTAGRAM_LANE = false;
 
+// Content language. Joe's decision 2026-12-13: "Carlos speaks perfect English
+// so that should be the standard." false (default): ideas, captions and
+// words-on-screen are English only. true: Spanish + English (original brief).
+// Independent of this flag, the bot still replies in Spanish when Carlos
+// writes or speaks Spanish; unsolicited messages are always English.
+export const BILINGUAL_CONTENT = false;
+
 // Public profile handle (public information, not a secret).
 export const INSTAGRAM_HANDLE = "cbarrgs";
 export const SPOTIFY_ARTIST_URL =

@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { Bot, type TgUpdate } from "./bot";
-import { INSTAGRAM_LANE } from "./config";
+import { BILINGUAL_CONTENT, INSTAGRAM_LANE } from "./config";
 import { initDb, logError, type Db, type SqlValue } from "./db";
 import { nextWake } from "./time";
 import type { AiLike } from "./ai";
@@ -31,6 +31,7 @@ export class TelegramBot extends DurableObject<Env> {
         carlosChatId: env.CARLOS_CHAT_ID,
         joeChatId: env.JOE_CHAT_ID,
         instagramLane: INSTAGRAM_LANE,
+        bilingual: BILINGUAL_CONTENT,
         youtubeChannelUrl: env.YOUTUBE_CHANNEL_URL
       }
     });
