@@ -220,9 +220,14 @@ export function recentHistory(db: Db, chatId: string, n = 8) {
 }
 
 const SRC_RANK: Record<string, number> = { carlos: 3, scrape: 2, seed: 1 };
+const CARLOS_FRESH_DAYS = 30;
 
-/** Latest value for a metric: newest as_of wins; ties go carlos > scrape > seed. */
-export function currentMetric(db: Db, name: string) {
+/**
+ * Current value for a metric. A Carlos report from the last 30 days beats a
+ * scrape; otherwise the newest as_of wins (ties carlos > scrape). Seed is
+ * only used when nothing else exists.
+ */
+export function currentMetric(db: Db, name: string, todayKey?: string) {
   const rows = db.all<{
     value: number;
     source: string;
@@ -233,7 +238,13 @@ export function currentMetric(db: Db, name: string) {
     name
   );
   if (!rows.length) return null;
-  const top = rows.filter((r) => r.as_of === rows[0].as_of);
+  const real = rows.filter((r) => r.source !== "seed");
+  if (!real.length) return rows[0];
+  const today = todayKey ?? real[0].as_of;
+  const cutoff = addDaysKey(today, -CARLOS_FRESH_DAYS);
+  const fresh = real.find((r) => r.source === "carlos" && r.as_of >= cutoff);
+  if (fresh) return fresh;
+  const top = real.filter((r) => r.as_of === real[0].as_of);
   top.sort(
     (a, b) =>
       (SRC_RANK[b.source] ?? 0) - (SRC_RANK[a.source] ?? 0) || b.id - a.id

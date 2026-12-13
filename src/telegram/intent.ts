@@ -48,7 +48,16 @@ numbers (wants to see his numbers), idea (wants a video idea), posted (says he p
 new_song (announces a new song; title/date/weekday if said), metric_report (tells a number: name + value, e.g. "I have 2700 followers on tiktok"),
 site_change (asks to change something on his website; request = the ask in one sentence), ask_to_post (asks the bot to post something for him),
 goal (asks what the goal is), chat (anything else).
-lang is the language of the message (es or en). Output JSON only.`;
+lang is the language of the message (es or en).
+Examples:
+"ya subí un video a TikTok" -> {"intent":"posted","lang":"es","platforms":["tiktok"]}
+"show me my numbers" -> {"intent":"numbers","lang":"en"}
+"dropping something friday" -> {"intent":"new_song","lang":"en","weekday":"Friday"}
+"tengo 2700 seguidores en tiktok" -> {"intent":"metric_report","lang":"es","name":"tiktok_followers","value":2700}
+"can you post this for me?" -> {"intent":"ask_to_post","lang":"en"}
+"what's the goal" -> {"intent":"goal","lang":"en"}
+"change the photo on my website" -> {"intent":"site_change","lang":"en","request":"change the photo on the website"}
+Reply with ONE JSON object only.`;
 
 export async function classifyIntent(
   ai: AiLike,

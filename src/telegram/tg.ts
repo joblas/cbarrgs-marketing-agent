@@ -7,6 +7,42 @@ export type ReplyMarkup =
       resize_keyboard: boolean;
     };
 
+export const MAX_BYTES = 10 * 1024 * 1024;
+
+/** Read a response body, refusing anything over `max` bytes (header or actual). */
+export async function readCapped(
+  res: Response,
+  max = MAX_BYTES
+): Promise<Uint8Array> {
+  const len = Number(res.headers.get("content-length") ?? "0");
+  if (len > max) throw new Error("body too large");
+  if (!res.body) {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.length > max) throw new Error("body too large");
+    return buf;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) {
+      await reader.cancel().catch(() => {});
+      throw new Error("body too large");
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
+  }
+  return out;
+}
+
 export type TgFetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export type TgClient = ReturnType<typeof createTg>;
@@ -55,15 +91,17 @@ export function createTg(token: string, doFetch: TgFetch) {
     },
     async download(fileId: string): Promise<Uint8Array> {
       const info = (await call("getFile", { file_id: fileId })) as {
-        result?: { file_path?: string };
+        result?: { file_path?: string; file_size?: number };
       };
       const path = info.result?.file_path;
       if (!path) throw new Error("telegram getFile: no file_path");
+      if ((info.result?.file_size ?? 0) > MAX_BYTES)
+        throw new Error("telegram file too large");
       const res = await doFetch(
         `https://api.telegram.org/file/bot${token}/${path}`
       );
       if (!res.ok) throw new Error(`telegram file download: ${res.status}`);
-      return new Uint8Array(await res.arrayBuffer());
+      return readCapped(res);
     }
   };
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { aiJson, aiText, imageMessage, transcribe, type AiLike } from "./ai";
+import { aiJson, aiText, transcribe, type AiLike } from "./ai";
+import { MediaSchema, visionMessages } from "./vision";
 import {
   buildCopy,
   BUTTON_ALIASES,
@@ -44,6 +45,7 @@ import {
 import { botSystemPrompt } from "./prompt";
 import {
   createTg,
+  readCapped,
   type InlineButton,
   type ReplyMarkup,
   type TgFetch
@@ -183,23 +185,6 @@ const IdeaSchema = z.object({
   screen_en: z.string(),
   caption_es: z.string(),
   caption_en: z.string()
-});
-const MediaSchema = z.object({
-  kind: z.enum(["stats", "story"]),
-  metric: z
-    .enum([
-      "spotify_followers",
-      "spotify_monthly_listeners",
-      "instagram_followers",
-      "tiktok_followers",
-      "youtube_subs",
-      "song_plays"
-    ])
-    .nullish(),
-  value: z.number().nullish(),
-  caption_es: z.string().nullish(),
-  caption_en: z.string().nullish(),
-  song: z.string().nullish()
 });
 const CaptionSchema = z.object({ es: z.string(), en: z.string() });
 
@@ -483,7 +468,7 @@ export class Bot {
   private numbersData(): NumbersData {
     const { db } = this.d;
     const one = (name: string) => {
-      const cur = currentMetric(db, name);
+      const cur = currentMetric(db, name, laParts(this.d.now()).dateKey);
       const base = baselineOf(db, name) ?? cur?.value ?? 0;
       return { v: cur?.value ?? base, d: (cur?.value ?? base) - base };
     };
@@ -528,7 +513,7 @@ export class Bot {
             role: "system",
             content: `You write ONE idea for a short video the musician Carlos (Cbarrgs) can film in two minutes${
               ig ? " for his Story" : " for TikTok or YouTube Shorts"
-            }. Use the song "${song}". Give: film (what to film, one short sentence), screen_es and screen_en (words on screen, max 8 words), caption_es and caption_en (max 80 chars). Never mention posting tools, analytics jargon or other apps. JSON only.`
+            }. Use the song "${song}". Give: film (what to film, one short sentence), screen_es and screen_en (words on screen, max 8 words), caption_es and caption_en (max 80 chars). Never mention posting tools, analytics jargon or other apps.\nExample: {"film":"Film the chorus in the car","screen_es":"Cántala","screen_en":"Sing it","caption_es":"En el carro","caption_en":"In the car"}\nReply with ONE JSON object only.`
           },
           { role: "user", content: `Idea number ${counter + 1}.` }
         ],
@@ -718,13 +703,7 @@ export class Bot {
       const r = await aiJson(
         this.d.ai,
         MODELS.vision,
-        imageMessage(
-          `You look at one image from a musician's phone. If it is a screenshot of numbers from an app (followers, listeners, plays), set kind=stats, metric (one of spotify_followers, spotify_monthly_listeners, instagram_followers, tiktok_followers, youtube_subs, song_plays) and value as a plain integer. Otherwise kind=story: write caption_es and caption_en (max 80 chars each, friendly) and pick the best song from: ${KNOWN_SONGS.join(", ")}. JSON only.`,
-          isVideo
-            ? "This is a thumbnail of a short video. It is never a stats screenshot."
-            : "What is this image?",
-          bytes
-        ),
+        visionMessages(bytes, isVideo),
         MediaSchema,
         300
       );
@@ -753,7 +732,7 @@ export class Bot {
         return;
       }
       const s = KNOWN_SONGS.find(
-        (k) => k.toLowerCase() === (r.song ?? "").toLowerCase()
+        (k) => k.toLowerCase() === (r.song ?? r.best_song ?? "").toLowerCase()
       );
       cap = { es: r.caption_es ?? "", en: r.caption_en ?? "", song: s ?? song };
     }
@@ -778,7 +757,7 @@ export class Bot {
             role: "system",
             content: `Write a short caption (max 80 chars) for a musician's video${
               ig ? "" : " for TikTok or YouTube Shorts"
-            }, once in Spanish (es) and once in English (en). JSON only.`
+            }, once in Spanish (es) and once in English (en).\nExample: {"es":"Hola mundo","en":"Hello world"}\nReply with ONE JSON object only.`
           },
           { role: "user", content: context }
         ],
@@ -1038,7 +1017,7 @@ export class Bot {
       youtube_subs: "YouTube subs"
     };
     const lines = goals.map((g) => {
-      const cur = currentMetric(db, g.name);
+      const cur = currentMetric(db, g.name, laParts(this.d.now()).dateKey);
       const v = cur?.value ?? g.baseline;
       const pct =
         g.target === g.baseline
@@ -1046,7 +1025,11 @@ export class Bot {
           : Math.round(((v - g.baseline) / (g.target - g.baseline)) * 100);
       return `${label[g.name] ?? g.name}: base ${fmtN(g.baseline)} -> now ${fmtN(v)} / target ${fmtN(g.target)} (${pct}%)`;
     });
-    const ml = currentMetric(db, "spotify_monthly_listeners");
+    const ml = currentMetric(
+      db,
+      "spotify_monthly_listeners",
+      laParts(this.d.now()).dateKey
+    );
     if (ml)
       lines.push(`Spotify monthly listeners: ${fmtN(ml.value)} (${ml.as_of})`);
     const rels = db.all<{
@@ -1211,7 +1194,7 @@ export class Bot {
         headers: { "User-Agent": "Mozilla/5.0 (compatible; cbarrgs-helper)" }
       });
       if (!res.ok) return null;
-      return await res.text();
+      return new TextDecoder().decode(await readCapped(res));
     } catch (_e) {
       return null;
     }

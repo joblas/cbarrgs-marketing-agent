@@ -27,6 +27,18 @@ const SLASH_RE = /(^|\s)\/[A-Za-z]/;
 // Words that must not reach Carlos while the Instagram lane is off.
 const IG_WRITE_RE = /\b(instagram|insta|stor(?:y|ies)|reels?|historias?)\b/i;
 
+// Instagram WRITE wording: stays blocked even where read-only follower
+// mentions are allowed (e.g. site-builder relay replies).
+const IG_TARGET = "(?:instagram|insta|stor(?:y|ies)|reels?|historias?)";
+const IG_WRITE_PHRASE_RE = new RegExp(
+  [
+    `\\b(?:post|posting|upload|share|publish|add|put|make|film|record|create|write|draft|subir|sube|publica|publicar|comparte|compartir|pon|poner|graba|crea|escribe)\\b[^.!?\\n]{0,40}\\b${IG_TARGET}\\b`,
+    `\\b(?:caption|captions|leyenda|descripci[oó]n|pie de foto)\\b[^.!?\\n]{0,20}\\b(?:for|on|to|para|en|de)\\b[^.!?\\n]{0,10}\\b(?:instagram|insta)\\b`,
+    `\\b(?:instagram|insta)\\s+(?:stor(?:y|ies)|reels?|post|posts|historias?)\\b`
+  ].join("|"),
+  "i"
+);
+
 export type GuardOptions = {
   lang: Lang;
   maxLines?: number;
@@ -65,6 +77,8 @@ export function violates(text: string, o: GuardOptions): boolean {
   if (BANNED_RE.test(text)) return true;
   if (SLASH_RE.test(text)) return true;
   if (!o.instagramLane && !o.allowInstagramRead && IG_WRITE_RE.test(text))
+    return true;
+  if (!o.instagramLane && o.allowInstagramRead && IG_WRITE_PHRASE_RE.test(text))
     return true;
   return false;
 }

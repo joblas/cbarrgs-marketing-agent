@@ -31,7 +31,11 @@ export async function aiText(
   return String(pickResponse(res) ?? "").trim();
 }
 
-/** Structured output validated by zod; throws if the model output is invalid. */
+/**
+ * Structured output validated by zod; throws if the model output is invalid.
+ * No response_format on purpose: on llama-3.3-70b-fp8-fast json_schema wrecks
+ * accuracy and json_object emits junk. Prompt + few-shot + extractJson + zod works.
+ */
 export async function aiJson<T>(
   ai: AiLike,
   model: string,
@@ -41,11 +45,7 @@ export async function aiJson<T>(
 ): Promise<T> {
   const res = await ai.run(model, {
     messages,
-    max_tokens: maxTokens,
-    response_format: {
-      type: "json_schema",
-      json_schema: z.toJSONSchema(schema)
-    }
+    max_tokens: maxTokens
   });
   return schema.parse(extractJson(pickResponse(res)));
 }
@@ -62,14 +62,24 @@ export async function transcribe(
   ai: AiLike,
   bytes: Uint8Array
 ): Promise<{ text: string; language?: string }> {
-  const res = (await ai.run(MODELS.whisper, { audio: toBase64(bytes) })) as {
+  type WhisperRes = {
     text?: string;
     transcription_info?: { language?: string };
   };
-  return {
-    text: (res?.text ?? "").trim(),
-    language: res?.transcription_info?.language
-  };
+  const audio = toBase64(bytes);
+  const first = (await ai.run(MODELS.whisper, { audio })) as WhisperRes;
+  const lang1 = first?.transcription_info?.language?.toLowerCase();
+  // Whisper guesses wrong on short clips (Spanish heard as Catalan). Carlos
+  // speaks Spanish or English only, so re-run forced to Spanish otherwise.
+  if (lang1 && lang1 !== "es" && lang1 !== "en") {
+    const second = (await ai.run(MODELS.whisper, {
+      audio,
+      language: "es"
+    })) as WhisperRes;
+    const text = (second?.text ?? "").trim();
+    if (text) return { text, language: "es" };
+  }
+  return { text: (first?.text ?? "").trim(), language: lang1 };
 }
 
 export function imageMessage(

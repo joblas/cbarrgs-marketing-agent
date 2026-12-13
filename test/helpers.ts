@@ -37,6 +37,11 @@ export type Scenario = {
   intent?: Record<string, unknown> | "bad";
   vision?: Record<string, unknown>;
   transcript?: { text: string; language?: string };
+  /** What whisper returns when re-run with language forced to "es". */
+  transcriptEs?: { text: string; language?: string };
+  fileSize?: number;
+  fileContentLength?: string;
+  scrapeContentLength?: string;
   chat?: string;
   idea?: Record<string, unknown>;
   caption?: Record<string, unknown>;
@@ -56,11 +61,18 @@ export async function makeBot(
       aiCalls.push({ model, input });
       const msgs = (input as { messages?: { content: unknown }[] }).messages;
       const sys = String(msgs?.[0]?.content ?? "");
-      if (model.includes("whisper"))
+      if (model.includes("whisper")) {
+        const forced = (input as { language?: string }).language === "es";
+        if (forced && sc.transcriptEs)
+          return {
+            text: sc.transcriptEs.text,
+            transcription_info: { language: sc.transcriptEs.language }
+          };
         return {
           text: sc.transcript?.text ?? "",
           transcription_info: { language: sc.transcript?.language }
         };
+      }
       if (model.includes("scout")) return { response: sc.vision ?? {} };
       if (sys.includes("classify one message")) {
         if (sc.intent === "bad") return { response: "not json" };
@@ -87,13 +99,25 @@ export async function makeBot(
       const body = JSON.parse(String(init?.body ?? "{}"));
       sent.push({ method: m[1], body });
       if (m[1] === "getFile")
-        return Response.json({ ok: true, result: { file_path: "f/x.bin" } });
+        return Response.json({
+          ok: true,
+          result: { file_path: "f/x.bin", file_size: sc.fileSize }
+        });
       return Response.json({ ok: true, result: { message_id: 1 } });
     }
     if (url.includes("api.telegram.org/file/"))
-      return new Response(new Uint8Array([1, 2, 3]));
+      return new Response(new Uint8Array([1, 2, 3]), {
+        headers: sc.fileContentLength
+          ? { "content-length": sc.fileContentLength }
+          : {}
+      });
     const hit = Object.entries(sc.scrape ?? {}).find(([k]) => url.includes(k));
-    if (hit) return new Response(hit[1]);
+    if (hit)
+      return new Response(hit[1], {
+        headers: sc.scrapeContentLength
+          ? { "content-length": sc.scrapeContentLength }
+          : {}
+      });
     return new Response("nope", { status: 404 });
   };
   const cfg: BotCfg = {

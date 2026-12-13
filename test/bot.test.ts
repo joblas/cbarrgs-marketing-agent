@@ -570,3 +570,109 @@ describe("unused import guard", () => {
     expect(new Date(MON_NOON).toISOString()).toBe("2026-12-14T20:00:00.000Z");
   });
 });
+
+describe("live-smoke fixes", () => {
+  it("Catalan-detected voice note is re-run as Spanish and logs a TikTok post", async () => {
+    const t = await makeBot({
+      sc: {
+        transcript: { text: "garbled", language: "ca" },
+        transcriptEs: {
+          text: "Ya se envío un video a TikTok.",
+          language: "es"
+        },
+        intent: { intent: "posted", lang: "es", platforms: ["tiktok"] }
+      }
+    });
+    await t.msg({ voice: { file_id: "v1" } });
+    expect(t.msgs()[0]).toMatch(/Van 1 esta semana/);
+  });
+  it("vision alias best_song picks the song", async () => {
+    const t = await makeBot({
+      sc: {
+        vision: {
+          kind: "story",
+          caption_es: "Hola",
+          caption_en: "Hi",
+          best_song: "Cadena",
+          junk: 1
+        }
+      }
+    });
+    await t.msg({ photo: [{ file_id: "p1" }] });
+    expect(t.msgs()[0]).toContain("Cadena");
+  });
+  it("oversize Telegram file (file_size) fails soft", async () => {
+    const t = await makeBot({ sc: { fileSize: 11 * 1024 * 1024 } });
+    await t.msg({ photo: [{ file_id: "p1" }] });
+    expect(t.msgs()[0]).toBe("I didn't catch that. Try again or tap a button.");
+    expect(t.aiCalls).toHaveLength(0);
+  });
+  it("oversize Telegram file (Content-Length) fails soft", async () => {
+    const t = await makeBot({
+      sc: { fileContentLength: String(11 * 1024 * 1024) }
+    });
+    await t.msg({ voice: { file_id: "v1" } });
+    expect(t.msgs()[0]).toBe("I didn't catch that. Try again or tap a button.");
+  });
+  it("oversize scrape body is ignored", async () => {
+    const t = await makeBot({
+      sc: {
+        scrape: { "instagram.com": "<html>1,234 Followers</html>" },
+        scrapeContentLength: String(11 * 1024 * 1024)
+      }
+    });
+    await t.bot.scrapeDaily("2026-12-14");
+    expect(currentMetric(t.db, "instagram_followers")?.value).toBe(2538);
+  });
+  it("relay reply blocks Instagram write wording but keeps read wording", async () => {
+    const t = await makeBot({ lane: false });
+    t.db.run(
+      `INSERT INTO site_requests (chat_id, text, lang, file_ids, status, ts) VALUES (?,?,?,?,?,?)`,
+      CARLOS,
+      "x",
+      "en",
+      "[]",
+      "working",
+      1
+    );
+    const id = t.db.all<{ id: number }>(`SELECT id FROM site_requests`)[0].id;
+    await t.bot.relayReply({
+      id,
+      text: "Done. Now post a Story about it",
+      done: false
+    });
+    expect(t.msgs().pop()).toBe(
+      "I didn't catch that. Try again or tap a button."
+    );
+    await t.bot.relayReply({
+      id,
+      text: "Footer updated. Instagram link added.",
+      done: true
+    });
+    expect(t.msgs().pop()).toContain("Instagram link");
+  });
+});
+
+describe("currentMetric precedence", () => {
+  it("fresh Carlos report beats a newer scrape; stale one does not; seed last", async () => {
+    const t = await makeBot();
+    const db = t.db;
+    db.run(`DELETE FROM metrics WHERE name = 'youtube_subs'`);
+    const ins = (v: number, src: string, d: string) =>
+      db.run(
+        `INSERT INTO metrics (name,value,source,as_of) VALUES ('youtube_subs',?,?,?)`,
+        v,
+        src,
+        d
+      );
+    ins(1, "seed", "2026-12-14");
+    expect(currentMetric(db, "youtube_subs", "2026-12-14")?.value).toBe(1);
+    ins(100, "scrape", "2026-11-01");
+    expect(currentMetric(db, "youtube_subs", "2026-12-14")?.value).toBe(100);
+    ins(90, "carlos", "2026-11-20");
+    ins(120, "scrape", "2026-12-14");
+    expect(currentMetric(db, "youtube_subs", "2026-12-14")?.value).toBe(90);
+    // carlos report ages past 30 days: newest wins
+    expect(currentMetric(db, "youtube_subs", "2026-12-25")?.value).toBe(120);
+  });
+});

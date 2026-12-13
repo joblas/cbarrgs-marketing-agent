@@ -60,3 +60,33 @@ describe("output guard", () => {
     expect(guardText("  \n ", o)).toBe(SAFE_FALLBACK.en);
   });
 });
+
+describe("Instagram write phrases with read-only allowance", () => {
+  const ro = {
+    lang: "en" as const,
+    instagramLane: false,
+    allowInstagramRead: true
+  };
+  it("keeps read-only follower wording", () => {
+    expect(guardText("Instagram followers: 2,700 (↑12)", ro)).toContain(
+      "2,700"
+    );
+  });
+  it.each([
+    "Post a Story with that photo",
+    "Here is a caption for Instagram",
+    "Make a Reel of the chorus",
+    "Sube una historia con eso",
+    "Instagram Story idea: the studio"
+  ])("blocks %s", (t) => {
+    expect(guardText(t, ro)).toBe(SAFE_FALLBACK.en);
+  });
+  it("lane on allows them", () => {
+    expect(
+      guardText("Post a Story with that photo", {
+        lang: "en",
+        instagramLane: true
+      })
+    ).toContain("Story");
+  });
+});
