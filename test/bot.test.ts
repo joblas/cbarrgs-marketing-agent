@@ -141,8 +141,81 @@ describe("voice, posts and platforms (acceptance 2)", () => {
 });
 
 describe("media (acceptance 3 and 4)", () => {
-  it("lane off: story video with no caption -> ES+EN caption + song, no Instagram wording", async () => {
+  it("BILINGUAL_CONTENT=false (default): media caption is English only", async () => {
     const t = await makeBot({
+      lane: false,
+      sc: {
+        vision: {
+          kind: "story",
+          caption_en: "Live from the studio",
+          song: "Cadena"
+        }
+      }
+    });
+    await t.msg({ video: { file_id: "vid", thumbnail: { file_id: "th" } } });
+    const [m] = t.msgs();
+    expect(m).toContain("Live from the studio");
+    expect(m).not.toMatch(/ES:|EN:|Directo/);
+    expect(m).toContain("Cadena");
+    expect(lines(m)).toBeLessThanOrEqual(3);
+  });
+  it("English only: model prompts ask for English and idea has no Spanish lines", async () => {
+    const t = await makeBot({ now: laWallToUtc(2026, 12, 14, 12) });
+    await t.text("Give me an idea");
+    const [m] = t.msgs();
+    expect(m).toContain('On screen: "Sing it"');
+    expect(m).toContain("Caption: In the car");
+    expect(m).not.toMatch(/Cántala|En el carro|En pantalla/);
+    const sys = JSON.stringify(t.aiCalls.map((c) => c.input));
+    expect(sys).toContain("screen_en (words on screen, English");
+    expect(sys).not.toContain("caption_es");
+  });
+  it("English only: Spanish chat still gets a Spanish line but English idea content", async () => {
+    const t = await makeBot({
+      sc: {
+        transcript: { text: "dame una idea", language: "es" },
+        intent: { intent: "idea", lang: "es" }
+      }
+    });
+    await t.msg({ voice: { file_id: "v1" } });
+    const [m] = t.msgs();
+    expect(m).toContain("Caption: In the car");
+    expect(m).not.toMatch(/Cántala|En el carro/);
+  });
+  it("English only: Spanish voice note still gets a Spanish reply", async () => {
+    const t = await makeBot({
+      sc: {
+        transcript: { text: "ya subí un video a TikTok", language: "es" },
+        intent: { intent: "posted", lang: "es", platforms: ["tiktok"] }
+      }
+    });
+    await t.msg({ voice: { file_id: "v1" } });
+    expect(t.msgs()[0]).toMatch(/Van 1 esta semana/);
+  });
+  it("tolerates a model idea without any _es fields", async () => {
+    const t = await makeBot({
+      sc: {
+        idea: {
+          film: "Film the chorus",
+          screen_en: "Sing it",
+          caption_en: "Hi"
+        }
+      }
+    });
+    await t.text("Give me an idea");
+    expect(t.msgs()[0]).toContain("Caption: Hi");
+  });
+  it("BILINGUAL_CONTENT=true: idea shows ES and EN words on screen", async () => {
+    const t = await makeBot({ bilingual: true });
+    await t.text("Give me an idea");
+    expect(t.msgs()[0]).toContain('On screen: "Cántala" / "Sing it"');
+    expect(JSON.stringify(t.aiCalls.map((c) => c.input))).toContain(
+      "caption_es"
+    );
+  });
+  it("BILINGUAL_CONTENT=true: story video -> ES+EN caption + song, no Instagram wording", async () => {
+    const t = await makeBot({
+      bilingual: true,
       lane: false,
       sc: {
         vision: {
@@ -304,6 +377,25 @@ describe("daily message (acceptance 6)", () => {
       "Give me an idea",
       "I posted"
     ]);
+  });
+  it("daily message is English even when the chat language is Spanish", async () => {
+    const t = await makeBot({
+      now: laWallToUtc(2026, 12, 13, 12),
+      sc: {
+        transcript: { text: "ya subí un video a TikTok", language: "es" },
+        intent: { intent: "posted", lang: "es", platforms: ["tiktok"] }
+      }
+    });
+    await t.bot.tick(); // intro
+    await t.msg({ voice: { file_id: "v1" } });
+    expect(t.msgs().pop()).toMatch(/Van 1 esta semana/);
+    t.sent.length = 0;
+    t.setNow(laWallToUtc(2026, 12, 14, 11, 0));
+    await t.bot.tick();
+    expect(t.msgs()[0]).toBe(
+      "OK showing your face in videos, even for 2 seconds?"
+    );
+    expect(lastButtons(t.sent)).toContain("su:face:y");
   });
   it("sends exactly one message at 11:00 LA, Not today mutes 24h", async () => {
     const t = await makeBot({ now: laWallToUtc(2026, 12, 13, 12) });

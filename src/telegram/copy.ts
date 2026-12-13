@@ -1,4 +1,4 @@
-import type { Lang } from "./config";
+import { BILINGUAL_CONTENT, type Lang } from "./config";
 
 // Every Carlos-facing template lives here (ES + EN). All of it is sent
 // through guardText() in bot.ts. Variants depend on the Instagram lane flag.
@@ -7,9 +7,9 @@ export type Platform = "instagram" | "tiktok" | "youtube" | "all";
 
 export type Idea = {
   film: string;
-  screen_es: string;
+  screen_es?: string;
   screen_en: string;
-  caption_es: string;
+  caption_es?: string;
   caption_en: string;
   song: string;
 };
@@ -63,7 +63,11 @@ export const METRIC_LABEL: Record<Lang, Record<string, string>> = {
   }
 };
 
-export function buildCopy(lang: Lang, ig: boolean) {
+export function buildCopy(
+  lang: Lang,
+  ig: boolean,
+  bilingual: boolean = BILINGUAL_CONTENT
+) {
   const es = lang === "es";
   const p = (en: string, sp: string) => (es ? sp : en);
 
@@ -206,18 +210,31 @@ export function buildCopy(lang: Lang, ig: boolean) {
       p(`Next goal, by Feb 9: ${a}`, `Próxima meta, para el 9 de feb: ${a}`),
     ideaFallbacks: ideaFallbacks(ig),
     formatIdea: (i: Idea) =>
-      [
-        `🎬 ${i.film} (🎵 ${i.song})`,
-        `${p("On screen", "En pantalla")}: "${i.screen_es}" / "${i.screen_en}"`,
-        `Caption: ${es ? i.caption_es : i.caption_en}`
-      ].join("\n"),
-    formatMedia: (cap: { es: string; en: string; song: string }) =>
-      ig
-        ? `ES: ${cap.es}\nEN: ${cap.en} (🎵 ${cap.song})\n${buildMediaIg(es)}`
-        : `ES: ${cap.es}\nEN: ${cap.en}\n${p(
-            `🎵 ${cap.song}. Paste the caption with your clip on TikTok or YouTube Shorts if you like.`,
-            `🎵 ${cap.song}. Pega el caption con tu clip en TikTok o YouTube Shorts si quieres.`
-          )}`,
+      bilingual
+        ? [
+            `🎬 ${i.film} (🎵 ${i.song})`,
+            `${p("On screen", "En pantalla")}: "${i.screen_es ?? i.screen_en}" / "${i.screen_en}"`,
+            `Caption: ${es ? (i.caption_es ?? i.caption_en) : i.caption_en}`
+          ].join("\n")
+        : [
+            `🎬 ${i.film} (🎵 ${i.song})`,
+            `On screen: "${i.screen_en}"`,
+            `Caption: ${i.caption_en}`
+          ].join("\n"),
+    formatMedia: (cap: { es?: string; en: string; song: string }) =>
+      !bilingual
+        ? ig
+          ? `${cap.en} (🎵 ${cap.song})\n${buildMediaIg(es)}`
+          : `${cap.en}\n${p(
+              `🎵 ${cap.song}. Paste the caption with your clip on TikTok or YouTube Shorts if you like.`,
+              `🎵 ${cap.song}. Pega el caption con tu clip en TikTok o YouTube Shorts si quieres.`
+            )}`
+        : ig
+          ? `ES: ${cap.es}\nEN: ${cap.en} (🎵 ${cap.song})\n${buildMediaIg(es)}`
+          : `ES: ${cap.es}\nEN: ${cap.en}\n${p(
+              `🎵 ${cap.song}. Paste the caption with your clip on TikTok or YouTube Shorts if you like.`,
+              `🎵 ${cap.song}. Pega el caption con tu clip en TikTok o YouTube Shorts si quieres.`
+            )}`,
     numbersFull: (d: NumbersData) => {
       const L = [
         `${p("Spotify followers", "Seguidores en Spotify")}: ${n(d.spotify.v)}${arrow(d.spotify.d)}`,
