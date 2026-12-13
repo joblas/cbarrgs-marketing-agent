@@ -23,6 +23,10 @@
       {
         "class_name": "ChatAgent",
         "name": "ChatAgent"
+      },
+      {
+        "class_name": "TelegramBot",
+        "name": "TelegramBot"
       }
     ]
   },
@@ -30,8 +34,15 @@
     {
       "new_sqlite_classes": ["ChatAgent"],
       "tag": "v1"
+    },
+    {
+      "new_sqlite_classes": ["TelegramBot"],
+      "tag": "v2"
     }
   ],
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
   "observability": {
     "enabled": true
   },
