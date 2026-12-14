@@ -1,6 +1,7 @@
 export type InlineButton = { text: string; callback_data: string };
 export type ReplyMarkup =
   | { inline_keyboard: InlineButton[][] }
+  | { remove_keyboard: true }
   | {
       keyboard: { text: string }[][];
       is_persistent: boolean;
