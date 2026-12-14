@@ -45,8 +45,20 @@ const GOAL_SEED: [MetricName, number, number][] = [
   ["youtube_subs", 1740, 2500]
 ];
 
+/**
+ * Safe, idempotent migration: rows written by Joe's /try test mode carry
+ * test = 1 and are excluded from every real read (numbers, /status, daily).
+ */
+function ensureTestColumn(db: Db, table: "posts" | "releases"): void {
+  const cols = db.all<{ name: string }>(`PRAGMA table_info(${table})`);
+  if (!cols.some((c) => c.name === "test"))
+    db.run(`ALTER TABLE ${table} ADD COLUMN test INTEGER NOT NULL DEFAULT 0`);
+}
+
 export function initDb(db: Db): void {
   for (const s of SCHEMA) db.run(s);
+  ensureTestColumn(db, "posts");
+  ensureTestColumn(db, "releases");
   if (getDecision(db, "seeded_v1")) return;
   for (const [name, base, target] of GOAL_SEED) {
     db.run(
@@ -234,7 +246,7 @@ export function currentMetric(db: Db, name: string, todayKey?: string) {
     as_of: string;
     id: number;
   }>(
-    `SELECT id, value, source, as_of FROM metrics WHERE name = ? ORDER BY as_of DESC, id DESC`,
+    `SELECT id, value, source, as_of FROM metrics WHERE name = ? AND source != 'test' ORDER BY as_of DESC, id DESC`,
     name
   );
   if (!rows.length) return null;
@@ -265,7 +277,7 @@ export function saveMetric(
   db: Db,
   name: string,
   value: number,
-  source: "carlos" | "scrape" | "seed",
+  source: "carlos" | "scrape" | "seed" | "test",
   asOf: string
 ) {
   db.run(
@@ -277,11 +289,16 @@ export function saveMetric(
   );
 }
 
-export function postsThisWeek(db: Db, weekStartMs: number): number {
+export function postsThisWeek(
+  db: Db,
+  weekStartMs: number,
+  test = false
+): number {
   return (
     db.all<{ n: number }>(
-      `SELECT COUNT(DISTINCT ts) AS n FROM posts WHERE ts >= ?`,
-      new Date(weekStartMs).toISOString()
+      `SELECT COUNT(DISTINCT ts) AS n FROM posts WHERE ts >= ? AND test = ?`,
+      new Date(weekStartMs).toISOString(),
+      test ? 1 : 0
     )[0]?.n ?? 0
   );
 }

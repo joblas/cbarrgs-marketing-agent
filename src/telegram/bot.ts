@@ -208,6 +208,29 @@ export class Bot {
     return null;
   }
 
+  /**
+   * Joe's /try test mode: his chat behaves exactly like Carlos's, but every
+   * write is tagged test (metrics source 'test', posts/releases test=1) or
+   * namespaced (decision keys 't:'), so Carlos's data never changes. Derived
+   * from the chat id on every call, so concurrent updates cannot race.
+   */
+  private isTest(id: string): boolean {
+    return (
+      !!this.d.cfg.joeChatId &&
+      id === this.d.cfg.joeChatId &&
+      getDecision(this.d.db, "try_mode") === "1"
+    );
+  }
+
+  private asCarlos(role: Role, id: string): boolean {
+    return role === "carlos" || this.isTest(id);
+  }
+
+  /** Decision key: namespaced for the test chat. */
+  private dk(id: string, key: string): string {
+    return this.isTest(id) ? `t:${key}` : key;
+  }
+
   private get bilingual(): boolean {
     return this.d.cfg.bilingual ?? BILINGUAL_CONTENT;
   }
@@ -225,12 +248,15 @@ export class Bot {
       rows?: InlineButton[][];
       maxLines?: number;
       allowIg?: boolean;
+      /** Admin text: no guard, no keyboard (Joe only). */
+      raw?: boolean;
     }
   ): Promise<string> {
     const role = this.roleOf(chatId);
     if (!role) throw new Error("refusing to send to a non-allowlisted chat");
+    const asC = !o.raw && this.asCarlos(role, chatId);
     let out = text;
-    if (role === "carlos") {
+    if (asC) {
       out = guardText(text, {
         lang: o.lang,
         maxLines: o.maxLines ?? 3,
@@ -238,15 +264,11 @@ export class Bot {
         allowInstagramRead: o.allowIg
       });
     }
-    const markup = o.rows
-      ? inline(o.rows)
-      : role === "carlos"
-        ? KEYBOARD
-        : undefined;
+    const markup = o.rows ? inline(o.rows) : asC ? KEYBOARD : undefined;
     await this.tg.sendMessage(chatId, out, markup);
-    if (role === "carlos") {
+    if (asC) {
       addHistory(this.d.db, chatId, "assistant", out, this.d.now());
-      this.log("sent", out.split("\n")[0].slice(0, 60));
+      this.log("sent", out.split("\n")[0].slice(0, 60), chatId);
     }
     return out;
   }
@@ -255,8 +277,9 @@ export class Bot {
     logError(this.d.db, this.d.now(), place, e);
   }
 
-  private log(kind: string, detail: string) {
-    logActivity(this.d.db, this.d.now(), kind, detail);
+  private log(kind: string, detail: string, id?: string) {
+    const t = id !== undefined && this.isTest(id) ? "[test] " : "";
+    logActivity(this.d.db, this.d.now(), kind, t + detail);
   }
 
   // ---- entry point --------------------------------------------------------
@@ -293,7 +316,7 @@ export class Bot {
     } catch (e) {
       this.err("handleUpdate", e);
       try {
-        if (role === "carlos")
+        if (this.asCarlos(role, id))
           await this.send(id, SAFE_FALLBACK[lang], { lang });
         else await this.send(id, "Something failed. Check /log.", { lang });
       } catch (e2) {
@@ -325,12 +348,16 @@ export class Bot {
           ? "es"
           : detectLang(text, msg.from?.language_code);
     }
-    if (text && role === "carlos") updateChat(db, id, { lang });
-    if (!text && role === "carlos") lang = getChat(db, id).lang;
-    if (text && role === "carlos")
-      addHistory(db, id, "user", text, this.d.now());
-
-    if (role === "joe") return this.onJoe(id, msg, text, lang, voiceId);
+    // Joe's four commands always work, even in test mode.
+    const joeCmd =
+      role === "joe" &&
+      (/^\/(try|status|log|say)(?:@\w+)?(?:\s|$)/i.test(text) ||
+        joeAsk(text) === "/try off");
+    if (role === "joe" && (joeCmd || !this.isTest(id)))
+      return this.onJoe(id, msg, text, lang, voiceId);
+    if (text) updateChat(db, id, { lang });
+    if (!text) lang = getChat(db, id).lang;
+    if (text) addHistory(db, id, "user", text, this.d.now());
 
     const C = this.copy(lang);
     // Commands from Carlos are plain text, except the Telegram "start" tap.
@@ -361,11 +388,11 @@ export class Bot {
     if (BUTTON_ALIASES.idea.includes(key)) return this.sendIdea(id, lang);
     if (BUTTON_ALIASES.posted.includes(key)) return this.askPlatform(id, lang);
 
-    const awaiting = getDecision(db, "awaiting_plays");
+    const awaiting = getDecision(db, this.dk(id, "awaiting_plays"));
     if (awaiting && text.length < 40) {
       const num = findNumber(text);
       if (num !== null) {
-        this.applyPlays(num);
+        this.applyPlays(num, id);
         await this.send(id, C.playsSaved, { lang });
         return;
       }
@@ -394,7 +421,7 @@ export class Bot {
     updateChat(this.d.db, id, { lang });
     const C = this.copy(lang);
     const ig = this.d.cfg.instagramLane;
-    this.log("intent", intent.intent);
+    this.log("intent", intent.intent, id);
     switch (intent.intent) {
       case "numbers":
         return this.sendNumbers(id, lang);
@@ -412,13 +439,13 @@ export class Bot {
       case "metric_report": {
         const name = intent.name!;
         const value = intent.value!;
-        if (name === "song_plays") this.applyPlays(value);
+        if (name === "song_plays") this.applyPlays(value, id);
         else
           saveMetric(
             this.d.db,
             name,
             value,
-            "carlos",
+            this.isTest(id) ? "test" : "carlos",
             laParts(this.d.now()).dateKey
           );
         await this.send(
@@ -486,7 +513,7 @@ export class Bot {
       last_plays: number;
       last_plays_days: number;
     }>(
-      `SELECT title, last_plays, last_plays_days FROM releases WHERE last_plays IS NOT NULL ORDER BY release_date DESC LIMIT 1`
+      `SELECT title, last_plays, last_plays_days FROM releases WHERE last_plays IS NOT NULL AND test = 0 ORDER BY release_date DESC LIMIT 1`
     )[0];
     return {
       spotify: one("spotify_followers"),
@@ -507,11 +534,12 @@ export class Bot {
     });
   }
 
-  private async makeIdea(lang: Lang, song: string): Promise<Idea> {
+  private async makeIdea(lang: Lang, song: string, id?: string): Promise<Idea> {
     const ig = this.d.cfg.instagramLane;
     const C = this.copy(lang);
-    const counter = Number(getDecision(this.d.db, "idea_counter") ?? "0");
-    setDecision(this.d.db, "idea_counter", String(counter + 1));
+    const ck = id === undefined ? "idea_counter" : this.dk(id, "idea_counter");
+    const counter = Number(getDecision(this.d.db, ck) ?? "0");
+    setDecision(this.d.db, ck, String(counter + 1));
     const fallback = C.ideaFallbacks[counter % C.ideaFallbacks.length];
     try {
       const o = await aiJson(
@@ -559,9 +587,11 @@ export class Bot {
 
   async sendIdea(id: string, lang: Lang, song?: string) {
     const C = this.copy(lang);
-    const k = Number(getDecision(this.d.db, "idea_counter") ?? "0");
+    const k = Number(
+      getDecision(this.d.db, this.dk(id, "idea_counter")) ?? "0"
+    );
     const pick = song ?? KNOWN_SONGS[k % KNOWN_SONGS.length];
-    const idea = await this.makeIdea(lang, pick);
+    const idea = await this.makeIdea(lang, pick, id);
     await this.send(id, C.formatIdea(idea), {
       lang,
       rows: [[btn(C.anotherOne, "idea")]]
@@ -593,10 +623,16 @@ export class Bot {
       return;
     }
     const ts = new Date(this.d.now()).toISOString();
+    const test = this.isTest(id);
     for (const p of list)
-      this.d.db.run(`INSERT INTO posts (platform, ts) VALUES (?,?)`, p, ts);
-    this.log("posted", list.join(","));
-    const count = postsThisWeek(this.d.db, weekStartUtc(this.d.now()));
+      this.d.db.run(
+        `INSERT INTO posts (platform, ts, test) VALUES (?,?,?)`,
+        p,
+        ts,
+        test ? 1 : 0
+      );
+    this.log("posted", list.join(","), id);
+    const count = postsThisWeek(this.d.db, weekStartUtc(this.d.now()), test);
     await this.send(id, C.nice(count), { lang });
   }
 
@@ -624,10 +660,12 @@ export class Bot {
     const wdIdx = i.weekday ? weekdayFromName(i.weekday) : null;
     if (!date && wdIdx !== null) date = nextWeekdayKey(this.d.now(), wdIdx);
     const title = (i.title ?? "").trim();
+    const test = this.isTest(id) ? 1 : 0;
     // Naming the unnamed newest single instead of creating a duplicate.
     if (title && !date) {
       const un = db.all<{ id: number }>(
-        `SELECT id FROM releases WHERE title = '' AND release_date >= ? ORDER BY release_date DESC LIMIT 1`,
+        `SELECT id FROM releases WHERE title = '' AND test = ? AND release_date >= ? ORDER BY release_date DESC LIMIT 1`,
+        test,
         addDaysKey(nowKey, -14)
       )[0];
       if (un) {
@@ -639,14 +677,15 @@ export class Bot {
     const rdate = date ?? nowKey;
     const wd = weekdayOfKey(rdate);
     db.run(
-      `INSERT INTO releases (title, release_date, weekday) VALUES (?,?,?)`,
+      `INSERT INTO releases (title, release_date, weekday, test) VALUES (?,?,?,?)`,
       title,
       rdate,
-      EN_DAYS[wd]
+      EN_DAYS[wd],
+      test
     );
     const rid = db.all<{ id: number }>(`SELECT MAX(id) AS id FROM releases`)[0]
       .id;
-    this.log("new_song", `${title || "(untitled)"} ${rdate}`);
+    this.log("new_song", `${title || "(untitled)"} ${rdate}`, id);
     const when = date ? (lang === "es" ? ES_DAYS[wd] : EN_DAYS[wd]) : "";
     await this.send(id, C.newSong(when), {
       lang,
@@ -672,25 +711,33 @@ export class Bot {
     ]);
   }
 
-  private applyPlays(value: number) {
+  private applyPlays(value: number, id: string) {
     const { db } = this.d;
-    const raw = getDecision(db, "awaiting_plays");
+    const test = this.isTest(id) ? 1 : 0;
+    const raw = getDecision(db, this.dk(id, "awaiting_plays"));
     const todayKey = laParts(this.d.now()).dateKey;
     if (raw) {
-      const { id, which } = JSON.parse(raw) as { id: number; which: 7 | 28 };
+      const { id: rid, which } = JSON.parse(raw) as {
+        id: number;
+        which: 7 | 28;
+      };
       const col = which === 7 ? "day7_plays" : "day28_plays";
       db.run(
         `UPDATE releases SET ${col} = ?, last_plays = ?, last_plays_days = ? WHERE id = ?`,
         value,
         value,
         which,
-        id
+        rid
       );
-      db.run(`DELETE FROM decisions WHERE key = 'awaiting_plays'`);
+      db.run(
+        `DELETE FROM decisions WHERE key = ?`,
+        this.dk(id, "awaiting_plays")
+      );
       return;
     }
     const r = db.all<{ id: number; release_date: string }>(
-      `SELECT id, release_date FROM releases ORDER BY release_date DESC LIMIT 1`
+      `SELECT id, release_date FROM releases WHERE test = ? ORDER BY release_date DESC LIMIT 1`,
+      test
     )[0];
     if (!r) return;
     const days = Math.max(
@@ -765,7 +812,7 @@ export class Bot {
     ) {
       cap = await this.captionFor(msg.caption ?? "clip", song, ig);
     }
-    this.log("media", isVideo ? "video" : "photo");
+    this.log("media", isVideo ? "video" : "photo", id);
     await this.send(id, C.formatMedia(cap), { lang });
   }
 
@@ -810,8 +857,9 @@ export class Bot {
     cq: NonNullable<TgUpdate["callback_query"]>
   ) {
     await this.tg.answerCallback(cq.id);
-    if (role !== "carlos") return;
+    if (!this.asCarlos(role, id)) return;
     const { db } = this.d;
+    const test = this.isTest(id);
     const lang = getChat(db, id).lang;
     const C = this.copy(lang);
     const data = cq.data ?? "";
@@ -843,7 +891,11 @@ export class Bot {
         return;
       case "su": {
         await clear();
-        setDecision(db, a === "face" ? "face_ok" : "ms_ok", b ?? "");
+        setDecision(
+          db,
+          this.dk(id, a === "face" ? "face_ok" : "ms_ok"),
+          b ?? ""
+        );
         await this.send(id, C.thanks, { lang });
         return;
       }
@@ -862,9 +914,15 @@ export class Bot {
           name: string;
           value: number;
         };
-        if (name === "song_plays") this.applyPlays(value);
+        if (name === "song_plays") this.applyPlays(value, id);
         else
-          saveMetric(db, name, value, "carlos", laParts(this.d.now()).dateKey);
+          saveMetric(
+            db,
+            name,
+            value,
+            test ? "test" : "carlos",
+            laParts(this.d.now()).dateKey
+          );
         await this.send(id, C.saved, { lang });
         return;
       }
@@ -872,16 +930,18 @@ export class Bot {
         const rid = Number(a);
         const idx = Number(b);
         const r = db.all<{ checklist: string }>(
-          `SELECT checklist FROM releases WHERE id = ?`,
-          rid
+          `SELECT checklist FROM releases WHERE id = ? AND test = ?`,
+          rid,
+          test ? 1 : 0
         )[0];
         if (!r || msgId === undefined) return;
         const st = JSON.parse(r.checklist) as number[];
         st[idx] = st[idx] ? 0 : 1;
         db.run(
-          `UPDATE releases SET checklist = ? WHERE id = ?`,
+          `UPDATE releases SET checklist = ? WHERE id = ? AND test = ?`,
           JSON.stringify(st),
-          rid
+          rid,
+          test ? 1 : 0
         );
         await this.tg.editMarkup(
           id,
@@ -892,7 +952,7 @@ export class Bot {
       }
       case "tip":
         await clear();
-        if (a === "y") setDecision(db, `tip_friday:${b}`, "yes");
+        if (a === "y") setDecision(db, this.dk(id, `tip_friday:${b}`), "yes");
         await this.send(id, a === "y" ? C.tipYes : C.tipNo, { lang });
         return;
       case "cap": {
@@ -924,6 +984,12 @@ export class Bot {
   // ---- website-change queue -------------------------------------------------------
 
   async queueSite(id: string, text: string, lang: Lang, fileIds: string[]) {
+    if (this.isTest(id)) {
+      // Test mode: show Carlos's reply but never reach the website helper.
+      this.log("site_request", text.slice(0, 80), id);
+      await this.send(id, this.copy(lang).siteQueued, { lang });
+      return;
+    }
     this.d.db.run(
       `INSERT INTO site_requests (chat_id, text, lang, file_ids, status, ts) VALUES (?,?,?,?,?,?)`,
       id,
@@ -989,9 +1055,10 @@ export class Bot {
     lang: Lang,
     voiceId?: string
   ) {
-    const cmd = text.match(/^\/(\w+)(?:@\w+)?\s*([\s\S]*)$/);
+    const cmd = (joeAsk(text) ?? text).match(/^\/(\w+)(?:@\w+)?\s*([\s\S]*)$/);
     if (cmd) {
       const name = cmd[1].toLowerCase();
+      if (name === "try") return this.setTryMode(id, cmd[2].trim());
       if (name === "status") return this.sendRaw(id, this.statusText());
       if (name === "log") return this.sendRaw(id, this.logText());
       if (name === "say") {
@@ -1002,12 +1069,12 @@ export class Bot {
         const sent = await this.send(carlos, cmd[2], { lang: cl });
         return this.sendRaw(id, `Sent to Carlos:\n${sent}`);
       }
-      return this.sendRaw(id, "Commands: /status /log /say <text>");
+      return this.sendRaw(id, "Commands: /status /log /say <text> /try");
     }
     const hasMedia = !!(msg.photo?.length || msg.video);
     if (!text) {
       if (!hasMedia) return;
-      return this.sendRaw(id, "Commands: /status /log /say <text>");
+      return this.sendRaw(id, "Commands: /status /log /say <text> /try");
     }
     const intent = await classifyIntent(this.d.ai, text, this.today());
     if (intent?.intent === "site_change")
@@ -1021,8 +1088,25 @@ export class Bot {
     );
   }
 
+  private async setTryMode(id: string, arg: string) {
+    if (/^off$/i.test(arg)) {
+      setDecision(this.d.db, "try_mode", "0");
+      await this.tg.sendMessage(id, "Test mode off.", {
+        remove_keyboard: true
+      });
+      return;
+    }
+    if (arg) return this.sendRaw(id, "Usage: /try or /try off");
+    setDecision(this.d.db, "try_mode", "1");
+    await this.tg.sendMessage(
+      id,
+      "Test mode on. You're seeing what Carlos sees. Send /try off to stop.",
+      KEYBOARD
+    );
+  }
+
   private sendRaw(id: string, text: string) {
-    return this.send(id, text, { lang: "en" }).then(() => undefined);
+    return this.send(id, text, { lang: "en", raw: true }).then(() => undefined);
   }
 
   statusText(): string {
@@ -1065,7 +1149,7 @@ export class Bot {
       day7_plays: number | null;
       day28_plays: number | null;
       release_date: string;
-    }>(`SELECT * FROM releases ORDER BY release_date DESC`);
+    }>(`SELECT * FROM releases WHERE test = 0 ORDER BY release_date DESC`);
     lines.push("", "Singles: title | weekday | pitched | day7 | day28");
     for (const r of rels)
       lines.push(
@@ -1256,6 +1340,36 @@ export class Bot {
       saveMetric(db, name, v, "scrape", dateKey);
     }
   }
+}
+
+/**
+ * Short plain-English asks from Joe mapped to his commands. Anything that
+ * sounds like an edit request, or is long, stays a website change.
+ */
+export function joeAsk(text: string): string | null {
+  // Whole-phrase matches only: a site request like "try a darker blue" or
+  // "log in page is broken" must never be swallowed as a command.
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, "")
+    .replace(/^(please|pls|hey)\s+/, "")
+    .replace(/\s+(please|pls)$/, "")
+    .trim();
+  if (!t || t.startsWith("/") || t.length > 40) return null;
+  if (
+    /^(stop|end|exit|turn off|leave)( the)? (try|test)( mode)?$/.test(t) ||
+    /^(try|test)( mode)? (off|stop)$/.test(t)
+  )
+    return "/try off";
+  if (/^((turn on|start|enter)( the)? )?(try|test)( mode)?( on)?$/.test(t))
+    return "/try";
+  if (
+    /^(what('?s| is) |show( me)? |give me )?(the )?(status|scorecard)$/.test(t)
+  )
+    return "/status";
+  if (/^(show( me)? )?(the )?(log|logs|activity)$/.test(t)) return "/log";
+  return null;
 }
 
 function mediaIds(msg: TgMessage): string[] {

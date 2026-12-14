@@ -12,7 +12,7 @@ const btn = (text: string, data: string): InlineButton => ({
 
 export function dueCheckFor(db: Db, dateKey: string) {
   const releases = db.all<ReleaseLite>(
-    `SELECT id, title, release_date, day7_plays, day28_plays FROM releases ORDER BY release_date DESC`
+    `SELECT id, title, release_date, day7_plays, day28_plays FROM releases WHERE test = 0 ORDER BY release_date DESC`
   );
   const asked = new Set(
     db
