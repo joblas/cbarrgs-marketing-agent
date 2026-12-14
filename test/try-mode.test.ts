@@ -2,6 +2,30 @@ import { describe, expect, it } from "vitest";
 import { CARLOS, JOE, makeBot } from "./helpers";
 import { currentMetric, getChat, postsThisWeek } from "../src/telegram/db";
 import { weekStartUtc } from "../src/telegram/time";
+import { joeAsk } from "../src/telegram/bot";
+
+describe("joeAsk whole-phrase mapping", () => {
+  it.each([
+    ["what is the status?", "/status"],
+    ["status", "/status"],
+    ["show me the log", "/log"],
+    ["activity", "/log"],
+    ["test mode", "/try"],
+    ["try", "/try"],
+    ["stop test mode", "/try off"],
+    ["try off", "/try off"]
+  ])("%s -> %s", (text, cmd) => expect(joeAsk(text)).toBe(cmd));
+  it.each([
+    "try a darker blue",
+    "try adding a bio",
+    "log in page is broken",
+    "the numbers look wrong on site",
+    "update the status section on the site",
+    "status bar color is off"
+  ])("site request stays a site request: %s", (text) =>
+    expect(joeAsk(text)).toBeNull()
+  );
+});
 
 const kb = (s: { body: Record<string, unknown> }) =>
   (s.body.reply_markup as {

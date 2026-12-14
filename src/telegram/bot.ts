@@ -1347,18 +1347,28 @@ export class Bot {
  * sounds like an edit request, or is long, stays a website change.
  */
 export function joeAsk(text: string): string | null {
-  const t = text.trim().toLowerCase();
+  // Whole-phrase matches only: a site request like "try a darker blue" or
+  // "log in page is broken" must never be swallowed as a command.
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/[?!.]+$/, "")
+    .replace(/^(please|pls|hey)\s+/, "")
+    .replace(/\s+(please|pls)$/, "")
+    .trim();
   if (!t || t.startsWith("/") || t.length > 40) return null;
   if (
-    /\b(change|update|add|make|fix|remove|edit|replace|move|delete|rename)\b/.test(
-      t
-    )
+    /^(stop|end|exit|turn off|leave)( the)? (try|test)( mode)?$/.test(t) ||
+    /^(try|test)( mode)? (off|stop)$/.test(t)
   )
-    return null;
-  if (/\btry\b|\btest mode\b/.test(t))
-    return /\b(off|stop|exit|end|disable)\b/.test(t) ? "/try off" : "/try";
-  if (/\b(status|scorecard|numbers)\b/.test(t)) return "/status";
-  if (/\b(log|logs|activity)\b/.test(t)) return "/log";
+    return "/try off";
+  if (/^((turn on|start|enter)( the)? )?(try|test)( mode)?( on)?$/.test(t))
+    return "/try";
+  if (
+    /^(what('?s| is) |show( me)? |give me )?(the )?(status|scorecard)$/.test(t)
+  )
+    return "/status";
+  if (/^(show( me)? )?(the )?(log|logs|activity)$/.test(t)) return "/log";
   return null;
 }
 
