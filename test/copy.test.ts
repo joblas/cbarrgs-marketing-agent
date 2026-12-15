@@ -67,9 +67,11 @@ describe("copy templates", () => {
         spotify: { v: 1, d: 0 },
         instagram: { v: 2538, d: 0 },
         tiktok: { v: 3, d: 0 },
-        song: null
+        song: null,
+        listeners: 65400
       };
       expect(c.numbersFull(d)).toContain("Instagram: 2,538");
+      expect(c.numbersFull(d)).toContain("65,400");
       expect(METRIC_LABEL[lang].instagram_followers).toMatch(/Instagram/);
     });
   }

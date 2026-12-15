@@ -19,6 +19,8 @@ export type NumbersData = {
   instagram: { v: number; d: number };
   tiktok: { v: number; d: number };
   song: { label: string; plays: number; days: number } | null;
+  /** Spotify monthly listeners; null when there is no value from the last 14 days. */
+  listeners: number | null;
 };
 
 export const KEYBOARD_LABELS = {
@@ -237,7 +239,11 @@ export function buildCopy(
             )}`,
     numbersFull: (d: NumbersData) => {
       const L = [
-        `${p("Spotify followers", "Seguidores en Spotify")}: ${n(d.spotify.v)}${arrow(d.spotify.d)}`,
+        `${p("Spotify followers", "Seguidores en Spotify")}: ${n(d.spotify.v)}${arrow(d.spotify.d)}${
+          d.listeners === null
+            ? ""
+            : ` · ${n(d.listeners)} ${p("listening monthly", "te escuchan al mes")}`
+        }`,
         `Instagram: ${n(d.instagram.v)}${arrow(d.instagram.d)}`,
         `TikTok: ${n(d.tiktok.v)}${arrow(d.tiktok.d)}`
       ];
