@@ -191,6 +191,9 @@ const IdeaSchema = z.object({
 });
 const CaptionSchema = z.object({ es: z.string().nullish(), en: z.string() });
 
+/** "My numbers" shows monthly listeners only when the newest value is this recent. */
+const LISTENERS_FRESH_DAYS = 14;
+
 export class Bot {
   readonly tg;
   constructor(readonly d: BotDeps) {
@@ -515,7 +518,14 @@ export class Bot {
     }>(
       `SELECT title, last_plays, last_plays_days FROM releases WHERE last_plays IS NOT NULL AND test = 0 ORDER BY release_date DESC LIMIT 1`
     )[0];
+    const todayKey = laParts(this.d.now()).dateKey;
+    const ml = currentMetric(db, "spotify_monthly_listeners", todayKey);
+    const listeners =
+      ml && ml.as_of >= addDaysKey(todayKey, -LISTENERS_FRESH_DAYS)
+        ? ml.value
+        : null;
     return {
+      listeners,
       spotify: one("spotify_followers"),
       instagram: one("instagram_followers"),
       tiktok: one("tiktok_followers"),
@@ -1082,6 +1092,9 @@ export class Bot {
         ...(voiceId ? [voiceId] : []),
         ...mediaIds(msg)
       ]);
+    // A plain question about his numbers gets the same answer as /status.
+    if (intent?.intent === "numbers")
+      return this.sendRaw(id, this.statusText());
     return this.sendRaw(
       id,
       "Commands: /status /log /say <text>. Or tell me a website change."
