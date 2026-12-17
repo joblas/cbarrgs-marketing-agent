@@ -50,7 +50,7 @@
     "sql.js": "^1.17.0",
     "tailwindcss": "^4.2.2",
     "typescript": "^6.0.2",
-    "vite": "8.1.6",
+    "vite": "8.1.7",
     "vitest": "^5.1.2",
     "wrangler": "^4.83.0"
   },
