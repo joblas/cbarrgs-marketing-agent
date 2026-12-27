@@ -11,7 +11,7 @@ import {
   pruneMessages
 } from "ai";
 import { z } from "zod";
-import * as cheerio from "cheerio";
+import { extractPageText, extractSearchResults } from "./extract";
 import { TelegramBot } from "./telegram/do";
 
 import { NEWS_VERSION, pickNews, type NewsRow } from "./news";
@@ -121,18 +121,7 @@ export class ChatAgent extends AIChatAgent<Env> {
       );
       if (!res.ok) return "Search failed";
       const html = await res.text();
-      const $ = cheerio.load(html);
-      const results: string[] = [];
-      $(".result__body").each((i, el) => {
-        if (i >= 5) return;
-        const title = $(el).find(".result__title").text().trim();
-        const snippet = $(el).find(".result__snippet").text().trim();
-        const link = $(el).find(".result__url").text().trim();
-        results.push(`Title: ${title}\nSnippet: ${snippet}\nURL: ${link}`);
-      });
-      return results.length > 0
-        ? results.join("\n\n---\n\n")
-        : "No results found.";
+      return extractSearchResults(html);
     } catch (e: unknown) {
       return `Error searching: ${e instanceof Error ? e.message : String(e)}`;
     }
@@ -243,10 +232,7 @@ When addressing complex queries:
             const res = await fetch(url);
             if (!res.ok) return `Error fetching ${url}: ${res.statusText}`;
             const html = await res.text();
-            const $ = cheerio.load(html);
-            $("script, style, noscript, iframe, img, svg").remove();
-            const text = $("body").text().replace(/\s+/g, " ").trim();
-            return text.substring(0, 5000);
+            return extractPageText(html);
           } catch (e: unknown) {
             return `Error scraping ${url}: ${e instanceof Error ? e.message : String(e)}`;
           }

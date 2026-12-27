@@ -1,0 +1,27 @@
+Title: node-html-parser - npm
+Snippet: A very fast HTML parser, generating a simplified DOM, with basic element query support.. Latest version: 9.0.0, last published: 19 days ago. Start using node-html-parser in your project by running `npm i node-html-parser`. There are 2142 other projects in the npm registry using node-html-parser.
+URL: www.npmjs.com/package/node-html-parser
+
+---
+
+Title: htmlparser2 - npm
+Snippet: Fast & forgiving HTML/XML parser. Latest version: 12.0.0, last published: 3 months ago. Start using htmlparser2 in your project by running `npm i htmlparser2`. There are 2888 other projects in the npm registry using htmlparser2.
+URL: www.npmjs.com/package/htmlparser2
+
+---
+
+Title: How do I parse a HTML page with Node.js - Stack Overflow
+Snippet: You can use the npm modules jsdom and htmlparser to create and parse a DOM in Node.JS. Other options include: BeautifulSoup for python you can convert you html to xhtml and use XSLT HTMLAgilityPack for .NET CsQuery for .NET (my new favorite) The spidermonkey and rhino JS engines have native E4X support. This may be useful, only if you convert your html to xhtml. Out of all these options, I ...
+URL: stackoverflow.com/questions/7372972/how-do-i-parse-a-html-page-with-node-js
+
+---
+
+Title: GitHub - taoqf/node-html-parser: A very fast HTML parser, generating a ...
+Snippet: Fast HTML Parser Fast HTML Parser is a very fast HTML parser. Which will generate a simplified DOM tree, with element query support. Per the design, it intends to parse massive HTML files in lowest price, thus the performance is the top priority.
+URL: github.com/taoqf/node-html-parser
+
+---
+
+Title: GitHub - node-projects/node-html-parser: A very fast HTML parser ...
+Snippet: Fast HTML Parser is a very fast HTML parser. Which will generate a simplified DOM tree, with basic element query support. Per the design, it intends to parse massive HTML files in lowest price, thus the performance is the top priority. For this reason, some malformatted HTML may not be able to parse ...
+URL: github.com/node-projects/node-html-parser

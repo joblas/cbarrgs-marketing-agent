@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Head Title Should Not Appear</title>
+<style>.x { color: red; content: "style text must not appear"; }</style>
+<script>var config = "script text must not appear";</script>
+</head>
+<body>
+<!-- a comment that must not appear -->
+<noscript><p>noscript fallback must not appear</p></noscript>
+<nav>Site Menu</nav>
+<main>
+<h1>Real &amp; Useful Page</h1>
+<p>Paragraph with entity: caf&#233; &amp; more.</p>
+<img src="x.png" alt="alt text of img must not appear" />
+<svg><circle r="1"/><text>svg text must not appear</text></svg>
+<iframe src="https://example.org"><p>iframe fallback must not appear</p></iframe>
+<template><p>template content</p></template>
+<pre>  preformatted   spacing
+  stays    as-is?</pre>
+<p>Second paragraph.</p>
+</main>
+<footer>Foot</footer>
+<script>tail script must not appear</script>
+</body>
+</html>

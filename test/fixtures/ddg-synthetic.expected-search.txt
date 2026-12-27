@@ -1,0 +1,28 @@
+Title: Result One & Special
+Snippet: Snippet one with bold <tags> and entities & more.
+URL: example.org
+
+---
+
+Title: Result Two, no snippet
+Snippet: 
+URL: example.org/two
+
+---
+
+Title: Result Three, deep title
+Snippet: Third snippet.
+URL: example.org/three
+
+---
+
+Title: 
+Snippet: Fourth snippet only.
+URL: 
+
+---
+
+Title: Result Five
+Snippet: Multi-line
+      snippet   with   spacing
+URL: example.org/five
