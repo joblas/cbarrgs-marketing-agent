@@ -1,0 +1,1 @@
+Result One & Special example.org Snippet one with bold <tags> and entities & more. Result Two, no snippet example.org/two Result Three, deep title Third snippet. example.org/three Fourth snippet only. Result Five Multi-line snippet with spacing example.org/five Result Six (beyond cap) Sixth snippet. example.org/six Result Seven (beyond cap) Seventh snippet. example.org/seven
